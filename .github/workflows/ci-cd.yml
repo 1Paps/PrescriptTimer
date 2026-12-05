@@ -1,0 +1,58 @@
+name: PrescriptTimer CI/CD
+
+on:
+  push:
+    branches: [ "main" ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC Developer Command Prompt
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Compile PrescriptTimer (Release /MT)
+        shell: cmd
+        run: |
+          cl /std:c++17 /O2 /MT /EHsc PrescriptTimer.cpp /Fe:PrescriptTimer.exe winmm.lib
+
+      - name: Smoke Test (Automated Run)
+        shell: pwsh
+        run: |
+          if (!(Test-Path "PrescriptTimer.exe")) { throw "Executable not found!" }
+          "0`n" | .\PrescriptTimer.exe
+          if ($LASTEXITCODE -ne 0) { throw "Smoke test failed with exit code $LASTEXITCODE" }
+
+      - name: Package Portable Release Archive
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item PrescriptTimer.exe dist/
+          Copy-Item index_message_1.wav, index_message_2.wav, index_message_3.wav dist/
+          Compress-Archive -Path dist/* -DestinationPath PrescriptTimer_Win64.zip -Force
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrescriptTimer-Win64
+          path: PrescriptTimer_Win64.zip
+
+      - name: Publish GitHub Release (on tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: PrescriptTimer_Win64.zip
+          generate_release_notes: true
